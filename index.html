@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEEPFALL — a loot-heavy action RPG prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Georgia, 'Times New Roman', serif; color: #e8d6b0; user-select: none; }
+  canvas#game { display: block; cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><path d='M2 2 L20 9 L12 12 L9 20 Z' fill='%23d8b070' stroke='%23201008' stroke-width='1.5'/></svg>") 2 2, crosshair; }
+  .panel { background: linear-gradient(#1d1510, #0b0806); border: 2px solid #7a5a30; box-shadow: 0 0 0 1px #000, 0 10px 40px rgba(0,0,0,0.8); }
+  #inventory { position: fixed; right: 12px; top: 12px; bottom: 96px; width: 452px; display: none; flex-direction: column; padding: 12px 14px; gap: 8px; overflow-y: auto; }
+  #inventory h2 { margin: 0; font-size: 20px; color: #f0c878; display: flex; justify-content: space-between; align-items: center; }
+  #inv-close { background: none; border: 1px solid #7a5a30; color: #e8d6b0; cursor: pointer; font-family: inherit; }
+  #doll { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .dslot { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .dlabel { font-size: 10px; color: #a8987a; text-transform: uppercase; letter-spacing: 1px; }
+  .cell { width: 48px; height: 48px; background: #0a0807; border: 1px solid #3a2c1e; box-sizing: border-box; cursor: pointer; position: relative; }
+  .cell img { width: 100%; height: 100%; display: block; image-rendering: auto; }
+  .cell.r-magic { border-color: #4a64c0; } .cell.r-rare { border-color: #c9a830; } .cell.r-legendary { border-color: #ff8a1e; box-shadow: 0 0 8px rgba(255,138,30,0.6); }
+  .cell:hover { outline: 1px solid #fff; }
+  #bag { display: grid; grid-template-columns: repeat(8, 48px); gap: 4px; justify-content: center; }
+  #stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 14px; font-size: 13px; background: rgba(0,0,0,0.35); padding: 6px 8px; border: 1px solid #3a2c1e; }
+  #stats div { display: flex; justify-content: space-between; } #stats span { color: #a8987a; } #stats b { color: #f4e8d0; font-weight: normal; }
+  #stats .kfoot { grid-column: 1 / -1; font-size: 11px; color: #7a6a52; font-style: italic; justify-content: center; }
+  #powers { font-size: 12px; color: #ff9a3a; line-height: 1.4; } #powers .dim { color: #7a6a52; font-style: italic; }
+  .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; color: #a8987a; }
+  button.b { background: linear-gradient(#4a3420, #24180e); border: 1px solid #a07a40; color: #f0dcb0; font-family: inherit; font-size: 14px; padding: 6px 12px; cursor: pointer; }
+  button.b:hover { filter: brightness(1.25); }
+  #tooltip { position: fixed; display: none; z-index: 30; max-width: 340px; min-width: 260px; padding: 10px 12px; font-size: 13px; line-height: 1.35; pointer-events: none; background: rgba(10,7,5,0.97); border: 1px solid #7a5a30; box-shadow: 0 6px 30px #000; }
+  .tt-name { font-size: 17px; font-weight: bold; } .tt-type { color: #a8987a; font-size: 12px; margin-bottom: 6px; } .ilvl { color: #7a6a52; }
+  .tt-big { font-size: 26px; color: #f4ecd8; } .tt-big small { font-size: 12px; color: #a8987a; }
+  .tt-line { color: #c8b898; } .tt-line.imp { color: #d8d0c0; border-bottom: 1px solid #3a2c1e; padding-bottom: 3px; margin-bottom: 3px; }
+  .tt-aff { color: #7a9cff; } .tt-leg { color: #ff9a3a; font-style: italic; margin-top: 6px; }
+  .tt-cmp { margin-top: 8px; padding-top: 6px; border-top: 1px solid #3a2c1e; } .cmp-h { color: #a8987a; font-size: 12px; } .cmp-d { font-size: 12px; margin-top: 2px; }
+  .up { color: #4aff6a; } .down { color: #ff5a4a; } .flat { color: #aaa; }
+  .tt-eq { margin-top: 6px; color: #a8987a; font-style: italic; } .tt-val { margin-top: 6px; color: #7a6a52; font-size: 11px; }
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); z-index: 20; }
+  #pact .panel { width: min(860px, 94vw); padding: 18px 22px; }
+  #pact h2 { margin: 0 0 4px; color: #f0c878; } #pact .sub { color: #a8987a; font-style: italic; margin-bottom: 12px; font-size: 14px; }
+  #pacts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .pcard { border: 1px solid #4a3a28; background: rgba(0,0,0,0.4); padding: 10px; cursor: pointer; min-height: 120px; }
+  .pcard:hover { border-color: #a07a40; } .pcard.sel { border-color: #c99aff; box-shadow: 0 0 12px rgba(180,120,255,0.5); background: rgba(60,30,90,0.35); }
+  .pcard h3 { margin: 0 0 6px; font-size: 16px; color: #e0c8ff; } .pd { color: #8aff8a; font-size: 13px; } .pc { color: #ff8a7a; font-size: 13px; margin-top: 6px; }
+  #tiers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .tbtn { background: #1a120c; border: 1px solid #4a3a28; color: #d8c8a8; padding: 5px 10px; cursor: pointer; font-family: inherit; }
+  .tbtn.sel { border-color: #ff9a5a; color: #ffb07a; } .tbtn:disabled { opacity: 0.4; cursor: not-allowed; }
+  #tier-info { font-size: 12px; color: #a8987a; margin-top: 6px; }
+  #gamble { margin-top: 14px; border-top: 1px solid #3a2c1e; padding-top: 10px; } .gh { font-size: 13px; color: #ffd34a; margin-bottom: 6px; }
+  .gbtn { background: #1a120c; border: 1px solid #7a6020; color: #f0d890; padding: 4px 10px; margin: 0 4px 4px 0; cursor: pointer; font-family: inherit; } .gbtn:disabled { opacity: 0.4; }
+  .glast { font-size: 13px; margin-top: 4px; }
+  .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+  #title { display: flex; flex-direction: column; background: radial-gradient(ellipse at 50% 60%, #3a140a 0%, #0a0504 55%, #000 100%); z-index: 40; text-align: center; }
+  #title h1 { font-size: clamp(54px, 10vw, 110px); margin: 0; letter-spacing: 12px; color: #ff8a3a; text-shadow: 0 0 30px rgba(255,90,20,0.7), 0 4px 0 #3a0a00; }
+  #title .tag { font-style: italic; color: #c9a878; margin: 6px 0 30px; font-size: 18px; }
+  #title button { margin: 6px auto; min-width: 320px; font-size: 17px; padding: 10px 18px; }
+  #title .help { margin-top: 26px; font-size: 13px; color: #a8987a; line-height: 1.7; max-width: 640px; }
+  #title .help b { color: #f0d8a0; }
+  #title .credit { position: absolute; bottom: 14px; font-size: 11px; color: #5a4a3a; width: 100%; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="inventory" class="panel">
+  <h2><span id="inv-title">Ashguard</span><button id="inv-close">✕</button></h2>
+  <div id="doll"></div>
+  <div id="stats"></div>
+  <div id="powers"></div>
+  <div class="row"><span>Bag (40) · Right-click equip · Shift-click sell</span><button class="b" id="sell-junk">Sell all non-legendary</button></div>
+  <div id="bag"></div>
+</div>
+
+<div id="pact" class="overlay"><div class="panel">
+  <h2 id="pact-title">The stairs descend</h2>
+  <div class="sub">Every staircase is a wager. Pick what the next floor pays out, and what it costs you.</div>
+  <div id="pacts"></div>
+  <div id="tiers"></div>
+  <div id="tier-info"></div>
+  <div id="gamble"></div>
+  <div class="actions"><button class="b" id="stay">Stay on this floor</button><button class="b" id="descend">Descend ▼</button></div>
+</div></div>
+
+<div id="title" class="overlay">
+  <h1>DEEPFALL</h1>
+  <div class="tag">Kill. Loot. Descend. Every staircase is a wager.</div>
+  <button class="b" id="btn-continue">Continue</button>
+  <button class="b" id="btn-new">New Hero — Ashguard</button>
+  <div class="help">
+    <b>Left-click</b> move / attack (hold to keep going) · <b>WASD</b> move, then left-click attacks toward the cursor · <b>Shift+click</b> attack in place<br>
+    <b>Right-click</b> Firebrand · <b>1</b> Leap · <b>2</b> (hold) Whirlwind · <b>3</b> War Cry · <b>4</b> Meteor · <b>Q</b> Potion<br>
+    <b>I / Tab</b> inventory · <b>Space</b> pick up nearest item · <b>M</b> mute · Click item labels to pick them up
+  </div>
+  <div class="credit">Prototype · design grounded in Wyatt Cheng's (candlesan) game design videos · procedural art & synthesized audio</div>
+</div>
+
+<div id="tooltip"></div>
+
+<script src="js/audio.js"></script>
+<script src="js/items.js"></script>
+<script src="js/dungeon.js"></script>
+<script src="js/game.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
