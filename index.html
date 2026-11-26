@@ -2,13 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Deepfall">
+<meta name="theme-color" content="#0a0504">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <title>DEEPFALL — a loot-heavy action RPG prototype</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Georgia, 'Times New Roman', serif; color: #e8d6b0; user-select: none; }
-  canvas#game { display: block; cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><path d='M2 2 L20 9 L12 12 L9 20 Z' fill='%23d8b070' stroke='%23201008' stroke-width='1.5'/></svg>") 2 2, crosshair; }
+  :root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Georgia, 'Times New Roman', serif; color: #e8d6b0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; touch-action: manipulation; }
+  body { position: fixed; inset: 0; width: 100%; }
+  img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+  canvas#game { position: fixed; left: 0; top: 0; touch-action: none; display: block; cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><path d='M2 2 L20 9 L12 12 L9 20 Z' fill='%23d8b070' stroke='%23201008' stroke-width='1.5'/></svg>") 2 2, crosshair; }
   .panel { background: linear-gradient(#1d1510, #0b0806); border: 2px solid #7a5a30; box-shadow: 0 0 0 1px #000, 0 10px 40px rgba(0,0,0,0.8); }
-  #inventory { position: fixed; right: 12px; top: 12px; bottom: 96px; width: 452px; display: none; flex-direction: column; padding: 12px 14px; gap: 8px; overflow-y: auto; }
+  #inventory { position: fixed; right: 12px; top: 12px; bottom: 96px; width: 452px; display: none; flex-direction: column; padding: 12px 14px; gap: 8px; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
   #inventory h2 { margin: 0; font-size: 20px; color: #f0c878; display: flex; justify-content: space-between; align-items: center; }
   #inv-close { background: none; border: 1px solid #7a5a30; color: #e8d6b0; cursor: pointer; font-family: inherit; }
   #doll { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -56,21 +68,70 @@
   #title .help { margin-top: 26px; font-size: 13px; color: #a8987a; line-height: 1.7; max-width: 640px; }
   #title .help b { color: #f0d8a0; }
   #title .credit { position: absolute; bottom: 14px; font-size: 11px; color: #5a4a3a; width: 100%; }
+
+  .touchonly { display: none; }
+  /* ---------------- touch / mobile ---------------- */
+  #touch-ui { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  body.touch #touch-ui { display: block; } body.touch.ui-open #touch-ui { display: none; }
+  body.touch .touchonly { display: inline; } body.touch .desk { display: none; }
+  #btn-cluster { position: absolute; right: calc(82px + var(--sar)); bottom: calc(86px + var(--sab)); width: 0; height: 0; }
+  .tb { position: absolute; border-radius: 50%; border: 2px solid #8a6a3a; background: #120c08; overflow: hidden; pointer-events: auto; touch-action: none; box-shadow: 0 0 0 1px #000, 0 3px 10px rgba(0,0,0,.75); opacity: .93; transition: transform .05s; }
+  .tb.big { border: 3px solid #d9ae50; }
+  .tb img { width: 100%; height: 100%; display: block; pointer-events: none; }
+  .tb .cd { position: absolute; inset: 0; background: conic-gradient(rgba(0,0,0,.74) var(--cd, 0deg), transparent 0); pointer-events: none; }
+  .tb .lbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: bold 17px Georgia, serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+  .tb.down { transform: scale(.9); border-color: #ffd890; filter: brightness(1.45); }
+  .tb.locked { filter: grayscale(1) brightness(.55); } .tb.locked .lbl { font-size: 12px; } .tb.nores img { opacity: .4; }
+  #top-btns { position: absolute; top: calc(8px + var(--sat)); right: calc(138px + var(--sar)); display: flex; gap: 6px; pointer-events: none; }
+  #top-btns button { pointer-events: auto; touch-action: manipulation; min-height: 38px; padding: 0 11px; font: bold 13px Georgia, serif; color: #f0dcb0; background: rgba(20,12,6,.85); border: 1px solid #a07a40; border-radius: 6px; }
+  #top-btns button.on { border-color: #6aff8a; color: #b8ffc8; }
+  #joy { display: none; position: absolute; width: 0; height: 0; }
+  #joy-base { position: absolute; left: -52px; top: -52px; width: 104px; height: 104px; border-radius: 50%; border: 2px solid rgba(255,220,160,.45); background: rgba(255,200,120,.08); }
+  #joy-knob { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(#ffe0a8, #b8782c); border: 2px solid rgba(255,240,200,.8); opacity: .85; }
+  #rotate { display: none; position: fixed; inset: 0; z-index: 100; background: #050302; align-items: center; justify-content: center; flex-direction: column; text-align: center; font-size: 22px; color: #e8d6b0; padding: 30px; }
+  #rotate .ph { width: 60px; height: 100px; border: 4px solid #e8d6b0; border-radius: 12px; margin: 0 auto 24px; animation: rot 2s ease-in-out infinite; }
+  @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+  @media (orientation: portrait) { body.touch #rotate { display: flex; } }
+  /* touch inventory: full-screen, two columns, big hit targets */
+  body.touch #inventory { top: calc(6px + var(--sat)); bottom: calc(6px + var(--sab)); left: calc(6px + var(--sal)); right: calc(6px + var(--sar)); width: auto; display: none; padding: 8px 12px; gap: 6px 14px; }
+  body.touch.inv-open #inventory { display: grid !important; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; align-content: start; }
+  body.touch #inventory h2 { grid-column: 1; grid-row: 1; font-size: 17px; } body.touch #inv-close { min-width: 46px; min-height: 40px; font-size: 18px; border-radius: 6px; }
+  body.touch #inventory .row { grid-column: 2; grid-row: 1; font-size: 12px; flex-wrap: wrap; justify-content: flex-end; }
+  body.touch #doll { grid-column: 1; grid-row: 2; grid-template-columns: repeat(4, 50px); gap: 4px; }
+  body.touch #stats { grid-column: 1; grid-row: 3; font-size: 12px; } body.touch #powers { grid-column: 1; grid-row: 4; font-size: 11px; }
+  body.touch #bag { grid-column: 2; grid-row: 2 / span 4; grid-template-columns: repeat(auto-fill, 50px); justify-content: start; align-content: start; gap: 4px; }
+  body.touch .cell { width: 50px; height: 50px; } body.touch .dlabel { font-size: 9px; }
+  body.touch button.b { min-height: 40px; }
+  #detail { z-index: 35; background: rgba(0,0,0,.72); padding: calc(8px + var(--sat)) calc(8px + var(--sar)) calc(8px + var(--sab)) calc(8px + var(--sal)); box-sizing: border-box; }
+  #detail .panel { display: flex; gap: 12px; padding: 10px 12px; max-height: 100%; max-width: 640px; width: 100%; box-sizing: border-box; }
+  #d-body { flex: 1; overflow-y: auto; font-size: 13px; line-height: 1.35; touch-action: pan-y; -webkit-overflow-scrolling: touch; max-height: 100%; }
+  #d-btns { display: flex; flex-direction: column; gap: 8px; justify-content: center; width: 150px; flex: none; }
+  #d-btns .b { min-height: 52px; font-size: 16px; }
+  body.touch #pact .panel { max-height: calc(100% - 12px - var(--sat) - var(--sab)); overflow-y: auto; padding: 10px 14px; width: calc(100% - 24px - var(--sal) - var(--sar)); box-sizing: border-box; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+  body.touch #pact h2 { font-size: 17px; } body.touch #pact .sub { font-size: 12px; margin-bottom: 6px; }
+  body.touch .pcard { min-height: 0; padding: 7px; } body.touch .pcard h3 { font-size: 13px; margin-bottom: 3px; } body.touch .pd, body.touch .pc { font-size: 11px; margin-top: 3px; }
+  body.touch #tiers { margin-top: 8px; } body.touch .tbtn { min-height: 38px; font-size: 13px; } body.touch .gbtn { min-height: 38px; font-size: 13px; }
+  body.touch #gamble { margin-top: 8px; padding-top: 6px; }
+  body.touch #pact .actions { position: sticky; bottom: -10px; background: #120c08; padding: 6px 0 2px; margin-top: 8px; } body.touch #pact .actions .b { min-height: 46px; min-width: 130px; font-size: 16px; }
+  body.touch #title h1 { font-size: clamp(38px, 14vh, 110px); letter-spacing: clamp(4px, 1.6vh, 12px); } body.touch #title .tag { margin: 2px 0 10px; font-size: 14px; }
+  body.touch #title button { min-height: 46px; margin: 4px auto; } body.touch #title .help { margin-top: 10px; font-size: 12px; line-height: 1.5; }
+  #title { overflow-y: auto; touch-action: pan-y; padding: var(--sat) var(--sar) var(--sab) var(--sal); box-sizing: border-box; }
+  #title .ios { margin-top: 8px; font-size: 12px; color: #c9a878; display: none; }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 
-<div id="inventory" class="panel">
+<div id="inventory" class="panel scroll">
   <h2><span id="inv-title">Ashguard</span><button id="inv-close">✕</button></h2>
   <div id="doll"></div>
   <div id="stats"></div>
   <div id="powers"></div>
-  <div class="row"><span>Bag (40) · Right-click equip · Shift-click sell</span><button class="b" id="sell-junk">Sell all non-legendary</button></div>
+  <div class="row"><span class="desk">Bag (40) · Right-click equip · Shift-click sell</span><span class="touchonly">Bag (40) · tap an item</span><span style="display:flex;gap:6px"><button class="b" id="autoloot">Auto-loot: OFF</button><button class="b" id="sell-junk">Sell junk</button></span></div>
   <div id="bag"></div>
 </div>
 
-<div id="pact" class="overlay"><div class="panel">
+<div id="pact" class="overlay"><div class="panel scroll">
   <h2 id="pact-title">The stairs descend</h2>
   <div class="sub">Every staircase is a wager. Pick what the next floor pays out, and what it costs you.</div>
   <div id="pacts"></div>
@@ -80,7 +141,7 @@
   <div class="actions"><button class="b" id="stay">Stay on this floor</button><button class="b" id="descend">Descend ▼</button></div>
 </div></div>
 
-<div id="title" class="overlay">
+<div id="title" class="overlay scroll">
   <h1>DEEPFALL</h1>
   <div class="tag">Kill. Loot. Descend. Every staircase is a wager.</div>
   <button class="b" id="btn-continue">Continue</button>
@@ -90,10 +151,24 @@
     <b>Right-click</b> Firebrand · <b>1</b> Leap · <b>2</b> (hold) Whirlwind · <b>3</b> War Cry · <b>4</b> Meteor · <b>Q</b> Potion<br>
     <b>I / Tab</b> inventory · <b>Space</b> pick up nearest item · <b>M</b> mute · Click item labels to pick them up
   </div>
+  <div class="help touchonly"><b>Drag</b> the left side to move (floating stick) · hold the big <b>⚔ button</b> to attack, auto-aimed at the nearest enemy<br>Skill buttons around it: <b>Firebrand · Leap · Whirlwind (hold) · War Cry · Meteor · Potion</b><br><b>Tap loot</b> to pick it up (or turn on Auto-loot) · <b>Bag</b> button opens the inventory</div>
+  <div class="ios" id="ios-hint">For full screen: tap Share, then “Add to Home Screen”, and launch Deepfall from your home screen.</div>
   <div class="credit">Prototype · design grounded in Wyatt Cheng's (candlesan) game design videos · procedural art & synthesized audio</div>
 </div>
 
 <div id="tooltip"></div>
+
+<div id="detail" class="overlay"><div class="panel">
+  <div id="d-body" class="scroll"></div>
+  <div id="d-btns"><button class="b" id="d-equip">Equip</button><button class="b" id="d-unequip">Unequip</button><button class="b" id="d-sell">Sell</button><button class="b" id="d-close">Close</button></div>
+</div></div>
+
+<div id="touch-ui">
+  <div id="joy"><div id="joy-base"></div><div id="joy-knob"></div></div>
+  <div id="top-btns"><button id="tb-inv">Bag</button><button id="tb-loot">Loot: AUTO</button><button id="tb-mute">Sound: ON</button></div>
+  <div id="btn-cluster"></div>
+</div>
+<div id="rotate"><div class="ph"></div>Rotate your phone to landscape<br><small style="font-size:14px;color:#a8987a">Deepfall is played sideways</small></div>
 
 <script src="js/audio.js"></script>
 <script src="js/items.js"></script>
@@ -101,6 +176,7 @@
 <script src="js/game.js"></script>
 <script src="js/render.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/touch.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

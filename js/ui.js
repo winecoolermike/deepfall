@@ -22,7 +22,7 @@ const UI = (() => {
       if (c.cur && c.cur.power && c.cur.power !== it.power) h += `<div class="down">Loses: ${esc(LEG_BY_ID[c.cur.power].name)} power</div>`;
       h += `</div>`;
     }
-    h += `<div class="tt-val">${opts.ground ? 'Click to pick up' : opts.equipped ? 'Click to unequip' : 'Right-click to equip · Shift-click to sell'} · ${it.value}g</div>`;
+    h += `<div class="tt-val">${opts.touch ? 'Item value' : opts.ground ? 'Click to pick up' : opts.equipped ? 'Click to unequip' : 'Right-click to equip · Shift-click to sell'} · ${it.value}g</div>`;
     return h;
   }
   function statDiffs(a, b) {
@@ -42,7 +42,7 @@ const UI = (() => {
   function refresh() {
     if (!G.invOpen) return;
     const h = G.hero, s = G.stats;
-    $('inv-title').textContent = `Ashguard — Level ${h.level}`;
+    $('inv-title').textContent = `Ashguard — Level ${h.level}`; $('autoloot').textContent = 'Auto-loot: ' + (G.autoLoot ? 'ON' : 'OFF');
     $('doll').innerHTML = EQUIP_SLOTS.map(sl => `<div class="dslot"><div class="dlabel">${SLOT_LABEL[sl]}</div>${cell(h.equip[sl], `data-eq="${sl}"`)}</div>`).join('');
     const K = 30 * mlvl();
     $('stats').innerHTML = [
@@ -55,11 +55,12 @@ const UI = (() => {
     const pw = Object.keys(s.powers); $('powers').innerHTML = pw.length ? pw.map(id => `<div>✦ <b>${LEG_BY_ID[id].name}</b>: ${LEG_BY_ID[id].text}</div>`).join('') : '<div class="dim">No legendary powers equipped yet. Legendaries change how your skills work.</div>';
   }
   function toggleInv(force) {
-    G.invOpen = force ?? !G.invOpen; $('inventory').style.display = G.invOpen ? 'flex' : 'none'; hideTip(); refresh();
+    G.invOpen = force ?? !G.invOpen; document.body.classList.toggle('inv-open', G.invOpen); $('inventory').style.display = G.invOpen ? 'flex' : 'none'; hideTip(); closeDetail(); refresh();
   }
   function bindInv() {
     const inv = $('inventory');
     inv.addEventListener('mousemove', e => {
+      if (G.touch) return;
       const c = e.target.closest('.cell'); if (!c || c.classList.contains('empty')) { hideTip(); return; }
       const h = G.hero; let it, eq = false;
       if (c.dataset.bag != null) it = h.bag[+c.dataset.bag]; else { it = h.equip[c.dataset.eq]; eq = true; }
@@ -69,13 +70,32 @@ const UI = (() => {
     inv.addEventListener('contextmenu', e => { e.preventDefault(); const c = e.target.closest('.cell'); if (c && c.dataset.bag != null) { equipFromBag(+c.dataset.bag); hideTip(); refresh(); } });
     inv.addEventListener('click', e => {
       const c = e.target.closest('.cell'); if (!c) return;
+      if (G.touch) { if (c.classList.contains('empty')) return; SFX.click(); openDetail(c.dataset.bag != null ? { bag: +c.dataset.bag } : { eq: c.dataset.eq }); return; }
       if (c.dataset.bag != null) { const i = +c.dataset.bag; if (e.shiftKey || e.ctrlKey) sellFromBag(i); else equipFromBag(i); }
       else if (c.dataset.eq) unequip(c.dataset.eq);
       hideTip(); refresh();
     });
     $('sell-junk').onclick = () => { sellJunk(); refresh(); };
     $('inv-close').onclick = () => toggleInv(false);
+    $('autoloot').onclick = () => { G.autoLoot = !G.autoLoot; SFX.click(); refresh(); };
+    $('d-close').onclick = closeDetail;
+    $('detail').addEventListener('click', e => { if (e.target.id === 'detail') closeDetail(); });
+    $('d-equip').onclick = () => { if (detailRef && detailRef.bag != null) { equipFromBag(detailRef.bag); } closeDetail(); refresh(); };
+    $('d-sell').onclick = () => { if (detailRef && detailRef.bag != null) { sellFromBag(detailRef.bag); } closeDetail(); refresh(); };
+    $('d-unequip').onclick = () => { if (detailRef && detailRef.eq) unequip(detailRef.eq); closeDetail(); refresh(); };
   }
+  // ---------------- touch item detail (tap an item: tooltip + compare + Equip/Sell) ----------------
+  let detailRef = null;
+  function openDetail(ref) {
+    const h = G.hero; const it = ref.bag != null ? h.bag[ref.bag] : h.equip[ref.eq]; if (!it) return;
+    detailRef = ref; const eq = ref.eq != null;
+    $('d-body').innerHTML = tooltipHTML(it, { equipped: eq, touch: true });
+    $('d-equip').style.display = eq ? 'none' : 'block'; $('d-sell').style.display = eq ? 'none' : 'block';
+    $('d-sell').textContent = `Sell (${it.value}g)`;
+    $('d-unequip').style.display = eq && ref.eq !== 'weapon' ? 'block' : 'none';
+    $('detail').style.display = 'flex'; G.detailOpen = true;
+  }
+  function closeDetail() { $('detail').style.display = 'none'; detailRef = null; G.detailOpen = false; }
   // ---------------- stairs / pact ----------------
   function openPact() {
     G.dialog = 'pact'; pactSel = G.hero.pact || 'none'; tierSel = G.hero.tier; lastGamble = null; renderPact(); $('pact').style.display = 'flex'; SFX.click();
@@ -101,6 +121,7 @@ const UI = (() => {
   // ---------------- title ----------------
   function showTitle() {
     const s = loadGame(); $('title').style.display = 'flex';
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.standalone === false) $('ios-hint').style.display = 'block';
     $('btn-continue').style.display = s ? 'block' : 'none';
     if (s) $('btn-continue').textContent = `Continue — Level ${s.level} Ashguard, Floor ${s.floor} (${TIERS[s.tier]})`;
   }

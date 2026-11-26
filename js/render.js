@@ -1,27 +1,43 @@
 // DEEPFALL — rendering: 3/4 top-down dungeon, procedural sprites, dynamic lighting, HUD
-const R = { cv: null, g: null, W: 0, H: 0, light: null, lg: null, imgCache: {}, skillIcons: {} };
+const R = { cv: null, g: null, W: 0, H: 0, S: 1, Z: 1, lsc: 0.5, safe: { l: 0, t: 0, r: 0, b: 0 }, light: null, lg: null, imgCache: {}, skillIcons: {}, quality: 0 };
 function initRender(cv) {
   R.cv = cv; R.g = cv.getContext('2d'); R.light = document.createElement('canvas'); R.lg = R.light.getContext('2d');
   resize(); window.addEventListener('resize', resize);
 }
-function resize() {
-  R.W = R.cv.width = window.innerWidth; R.H = R.cv.height = window.innerHeight;
-  R.light.width = Math.ceil(R.W / 2); R.light.height = Math.ceil(R.H / 2);
+function readSafe() {
+  let pr = document.getElementById('safe-probe');
+  if (!pr) { pr = document.createElement('div'); pr.id = 'safe-probe'; pr.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:var(--sat,0px) var(--sar,0px) var(--sab,0px) var(--sal,0px)'; document.body.appendChild(pr); }
+  const cs = getComputedStyle(pr);
+  R.safe = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
 }
+function resize() {
+  const W = window.innerWidth, H = window.innerHeight, dpr = window.devicePixelRatio || 1;
+  readSafe();
+  // device-pixel-ratio cap: desktop stays 1x; touch devices up to 2x within a pixel budget, reduced further by the adaptive quality level
+  let S = G.touch ? Math.min(dpr, 2) : 1;
+  const budget = G.touch ? 1.5e6 : 1e9; if (W * H * S * S > budget) S = Math.max(1, Math.sqrt(budget / (W * H)));
+  S = Math.max(1, S - 0.25 * R.quality);
+  R.S = S; R.W = W; R.H = H;
+  R.cv.width = Math.round(W * S); R.cv.height = Math.round(H * S); R.cv.style.width = W + 'px'; R.cv.style.height = H + 'px';
+  R.Z = G.touch ? Math.min(1, Math.max(0.6, H / 520)) : 1; // phones: zoom out so ranged enemies are visible
+  R.lsc = G.touch ? [0.34, 0.26, 0.2][R.quality] : 0.5;
+  R.light.width = Math.ceil(W * R.lsc); R.light.height = Math.ceil(H * R.lsc);
+}
+function setQuality(q) { R.quality = Math.max(0, Math.min(2, q)); G.fxScale = G.touch ? [0.6, 0.4, 0.25][R.quality] : 1; resize(); }
 function imgFor(it) { const u = itemIcon(it); let im = R.imgCache[u]; if (!im) { im = new Image(); im.src = u; R.imgCache[u] = im; } return im; }
-function screenToWorld(sx, sy) { return { x: sx - R.W / 2 + G.cam.x, y: sy - R.H / 2 + G.cam.y }; }
+function screenToWorld(sx, sy) { return { x: (sx - R.W / 2) / R.Z + G.cam.x, y: (sy - R.H / 2) / R.Z + G.cam.y }; }
 
 function render() {
-  const g = R.g, W = R.W, H = R.H; const p = G.player, d = G.dun;
+  const g = R.g, W = R.W, H = R.H, S = R.S, Z = R.Z; const p = G.player, d = G.dun;
   if (!d || !p) return;
   // camera: smooth follow with slight cursor lead
-  const lead = 0.12, tx = p.x + (G.input.wx - p.x) * lead, ty = p.y + (G.input.wy - p.y) * lead;
+  const lead = G.touch ? 0 : 0.12, tx = p.x + (G.input.wx - p.x) * lead, ty = p.y + (G.input.wy - p.y) * lead;
   G.cam.x += (tx - G.cam.x) * 0.15; G.cam.y += (ty - G.cam.y) * 0.15;
   const shakeY = G.shake > 0 ? Math.sin(G.time * 90) * G.shakeAmp * (G.shake / 0.1) : 0; // vertical-only (Cheng)
-  const ox = Math.round(W / 2 - G.cam.x), oy = Math.round(H / 2 - G.cam.y + shakeY);
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  g.setTransform(1, 0, 0, 1, ox, oy);
-  const vx0 = G.cam.x - W / 2 - 60, vy0 = G.cam.y - H / 2 - 60, vx1 = G.cam.x + W / 2 + 60, vy1 = G.cam.y + H / 2 + 100;
+  const ox = Math.round(W / 2 - G.cam.x * Z), oy = Math.round(H / 2 - G.cam.y * Z + shakeY);
+  g.setTransform(S, 0, 0, S, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  g.setTransform(S * Z, 0, 0, S * Z, S * ox, S * oy);
+  const vx0 = G.cam.x - W / (2 * Z) - 60, vy0 = G.cam.y - H / (2 * Z) - 60, vx1 = G.cam.x + W / (2 * Z) + 60, vy1 = G.cam.y + H / (2 * Z) + 100;
   // floor
   const sx = Math.max(0, vx0), sy = Math.max(0, vy0), sw = Math.min(d.floorCanvas.width, vx1) - sx, sh = Math.min(d.floorCanvas.height, vy1) - sy;
   if (sw > 0 && sh > 0) g.drawImage(d.floorCanvas, sx, sy, sw, sh, sx, sy, sw, sh);
@@ -55,7 +71,7 @@ function render() {
   // ---------- lighting ----------
   drawLighting(g, ox, oy);
   // ---------- glow layer (additive, after darkness so fire actually glows) ----------
-  g.setTransform(1, 0, 0, 1, ox, oy); g.globalCompositeOperation = 'lighter';
+  g.setTransform(S * Z, 0, 0, S * Z, S * ox, S * oy); g.globalCompositeOperation = 'lighter';
   drawGlow(g);
   g.globalCompositeOperation = 'source-over';
   // world-space UI
@@ -64,7 +80,7 @@ function render() {
   for (const t of G.texts) { const a = 1 - Math.max(0, (t.t - t.dur * 0.6) / (t.dur * 0.4)); g.globalAlpha = a; const sc = t.crit ? 1 + Math.max(0, 0.4 - t.t * 2) : 1; g.font = `bold ${Math.round(t.size * sc)}px Georgia, serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.strokeText(t.text, t.x, t.y); g.fillStyle = t.color; g.fillText(t.text, t.x, t.y); }
   g.globalAlpha = 1;
   // ---------- screen HUD ----------
-  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.setTransform(S, 0, 0, S, 0, 0);
   drawHUD(g);
 }
 function nearExplored(d, c, r) { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = c + i, Y = r + j; if (X >= 0 && Y >= 0 && X < d.W && Y < d.H && d.explored[d.idx(X, Y)] && d.grid[d.idx(X, Y)]) return true; } return false; }
@@ -225,21 +241,21 @@ function drawMonster(g, m) {
   g.restore();
 }
 function drawLighting(g, ox, oy) {
-  const lc = R.light, lg = R.lg, d = G.dun, p = G.player; const sc = 0.5;
+  const lc = R.light, lg = R.lg, d = G.dun, p = G.player; const sc = R.lsc, Z = R.Z, S = R.S;
   const B = d.biome.ambient;
   lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalCompositeOperation = 'source-over';
   lg.fillStyle = `rgba(${B[0]},${B[1]},${B[2]},0.93)`; lg.fillRect(0, 0, lc.width, lc.height);
   lg.globalCompositeOperation = 'destination-out';
   const lights = collectLights();
   for (const L of lights) {
-    const x = (L.x + ox) * sc, y = (L.y + oy) * sc, r = L.r * sc; if (x < -r || y < -r || x > lc.width + r || y > lc.height + r) continue;
+    const x = (L.x * Z + ox) * sc, y = (L.y * Z + oy) * sc, r = L.r * Z * sc; if (x < -r || y < -r || x > lc.width + r || y > lc.height + r) continue;
     const gr = lg.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(0,0,0,${L.i})`); gr.addColorStop(0.5, `rgba(0,0,0,${L.i * 0.6})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
     lg.fillStyle = gr; lg.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, R.W, R.H);
+  g.setTransform(S, 0, 0, S, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, R.W, R.H);
   // colored light tint
   g.globalCompositeOperation = 'lighter';
-  for (const L of lights) { if (!L.c) continue; const x = L.x + ox, y = L.y + oy, r = L.r * 0.8; if (x < -r || y < -r || x > R.W + r || y > R.H + r) continue; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, L.c); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  for (const L of lights) { if (!L.c) continue; const x = L.x * Z + ox, y = L.y * Z + oy, r = L.r * 0.8 * Z; if (x < -r || y < -r || x > R.W + r || y > R.H + r) continue; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, L.c); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
   g.globalCompositeOperation = 'source-over';
   // low-health vignette (feedback where the eyes are)
   const hpF = p.hp / p.maxHp;
@@ -363,6 +379,8 @@ function drawOrb(g, cx, cy, r, frac, c1, c2, label) {
 }
 function drawHUD(g) {
   const W = R.W, H = R.H, p = G.player, h = G.hero, s = G.stats;
+  const sf = R.safe, T = G.touch;
+  if (!T) {
   // bottom panel
   const slots = ['cleave', 'firebrand', 'leap', 'whirl', 'warcry', 'meteor', 'potion'];
   const sw = 50, gap = 6, pw = slots.length * (sw + gap) + 40, px = W / 2 - pw / 2, py = H - 76;
@@ -385,7 +403,10 @@ function drawHUD(g) {
     g.strokeStyle = '#8a6a3a'; g.lineWidth = 1.5; g.strokeRect(x, y, sw, sw);
     const key = isPot ? 'Q' : sk.key; g.font = 'bold 11px Georgia'; g.textAlign = 'left'; g.fillStyle = '#000'; g.fillRect(x + 1, y + sw - 14, g.measureText(key).width + 6, 13); g.fillStyle = '#f0d8a0'; g.fillText(key, x + 4, y + sw - 4);
   });
+  }
+  else drawTouchBottom(g);
   // top-left info
+  g.save(); g.translate(sf.l, sf.t);
   g.textAlign = 'left'; g.font = 'bold 16px Georgia, serif'; g.fillStyle = '#e8d6b0';
   g.fillText(`Floor ${h.floor} — ${G.dun.biome.name}`, 16, 28);
   g.font = '13px Georgia, serif'; g.fillStyle = h.tier ? '#ff9a5a' : '#bfae90'; g.fillText(`Difficulty: ${TIERS[h.tier]}`, 16, 48);
@@ -393,20 +414,27 @@ function drawHUD(g) {
   g.fillStyle = '#ffd34a'; g.fillText(`Gold: ${h.gold.toLocaleString()}`, 16, h.pact !== 'none' ? 84 : 66);
   g.fillStyle = '#bfae90'; g.fillText(`Level ${h.level} Ashguard   ·   Damage ${fmtNum(s.dps)}   ·   Toughness ${fmtNum(s.toughness)}`, 16, h.pact !== 'none' ? 102 : 84);
   if (p.warcryT > 0) { g.fillStyle = '#ffcf6a'; g.fillText(`War Cry ${p.warcryT.toFixed(1)}s`, 16, h.pact !== 'none' ? 120 : 102); }
+  g.restore();
   drawMinimap(g);
   drawTargetFrame(g);
   // messages
   g.font = '13px Georgia, serif'; g.textAlign = 'left';
-  G.msgs.forEach((m, i) => { const a = Math.min(1, (5 - m.t) / 1); g.globalAlpha = a; g.lineWidth = 3; g.strokeStyle = '#000'; const y = H - 110 - (G.msgs.length - 1 - i) * 18; g.strokeText(m.text, 16, y); g.fillStyle = m.color; g.fillText(m.text, 16, y); });
+  G.msgs.forEach((m, i) => { const a = Math.min(1, (5 - m.t) / 1); g.globalAlpha = a; g.lineWidth = 3; g.strokeStyle = '#000'; const y = (T ? H - 56 - sf.b : H - 110) - (G.msgs.length - 1 - i) * 18; g.strokeText(m.text, 16 + sf.l, y); g.fillStyle = m.color; g.fillText(m.text, 16 + sf.l, y); });
   g.globalAlpha = 1;
   // banner
   if (G.banner) { const b = G.banner, a = Math.min(1, b.t * 3, (b.dur - b.t) * 2); g.globalAlpha = Math.max(0, a); g.textAlign = 'center'; g.font = 'bold 34px Georgia, serif'; g.lineWidth = 5; g.strokeStyle = '#000'; g.strokeText(b.title, W / 2, H * 0.22); g.fillStyle = b.color; g.fillText(b.title, W / 2, H * 0.22); g.font = 'italic 17px Georgia, serif'; g.strokeText(b.sub, W / 2, H * 0.22 + 30); g.fillStyle = '#d8c8a8'; g.fillText(b.sub, W / 2, H * 0.22 + 30); g.globalAlpha = 1; }
   if (G.dead) { g.fillStyle = 'rgba(40,0,0,0.5)'; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.font = 'bold 54px Georgia, serif'; g.fillStyle = '#c02020'; g.fillText('YOU HAVE DIED', W / 2, H * 0.42); g.font = '18px Georgia, serif'; g.fillStyle = '#e8d6b0'; g.fillText(`Returning to the floor entrance in ${Math.max(0, 3 - G.deadT).toFixed(1)}s — no items lost`, W / 2, H * 0.42 + 40); }
   // hint
-  if (G.hero.playTime < 25) { g.textAlign = 'center'; g.font = '13px Georgia, serif'; g.fillStyle = 'rgba(232,214,176,0.75)'; g.fillText('Click to move/attack · WASD to move · RMB Firebrand · 1-4 skills · Q potion · I inventory · Space pick up', W / 2, H - 92); }
+  if (G.hero.playTime < 25) { g.textAlign = 'center'; g.font = '13px Georgia, serif'; g.fillStyle = 'rgba(232,214,176,0.75)'; g.textAlign = T ? 'left' : 'center'; g.fillText(T ? 'Drag left side to move · hold the big button to attack · tap loot' : 'Click to move/attack · WASD to move · RMB Firebrand · 1-4 skills · Q potion · I inventory · Space pick up', T ? 16 + sf.l : W / 2, T ? 128 + sf.t : H - 92); }
+}
+function drawTouchBottom(g) {
+  const W = R.W, H = R.H, p = G.player, h = G.hero, sf = R.safe, by = H - 40 - sf.b;
+  const xpf = h.xp / xpNeeded(h.level); g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(W / 2 - 110, H - 7 - sf.b, 220, 4); g.fillStyle = '#c9a046'; g.fillRect(W / 2 - 110, H - 7 - sf.b, 220 * xpf, 4);
+  drawOrb(g, W / 2 - 46, by, 33, Math.max(0, p.hp / p.maxHp), '#ff4a4a', '#6a0a0a', `${Math.ceil(p.hp)}`);
+  drawOrb(g, W / 2 + 46, by, 33, p.ember / 100, '#ffb040', '#7a2a00', `${Math.floor(p.ember)}`);
 }
 function drawMinimap(g) {
-  const d = G.dun, p = G.player, S = 190, x0 = R.W - S - 14, y0 = 14, sc = 3;
+  const d = G.dun, p = G.player, T = G.touch, S = T ? 116 : 190, x0 = R.W - S - (T ? 10 + R.safe.r : 14), y0 = T ? 8 + R.safe.t : 14, sc = T ? 2.2 : 3;
   g.fillStyle = 'rgba(8,6,6,0.75)'; g.fillRect(x0, y0, S, S); g.strokeStyle = '#7a5a30'; g.lineWidth = 2; g.strokeRect(x0, y0, S, S);
   g.save(); g.beginPath(); g.rect(x0, y0, S, S); g.clip();
   const pcx = p.x / T, pcy = p.y / T;
@@ -424,12 +452,12 @@ function drawTargetFrame(g) {
   let m = G.hoverMon;
   if (!m && G.bossRef && !G.bossRef.dead && G.bossRef.awake) m = G.bossRef;
   if (!m || m.dead) return;
-  const W = 360, x = R.W / 2 - W / 2, y = 16;
+  const W = G.touch ? 220 : 360, x = G.touch ? Math.max(R.W / 2 - W / 2, 16 + R.safe.l + 285) : R.W / 2 - W / 2, y = G.touch ? 52 + R.safe.t : 16, cx = x + W / 2;
   const col = m.boss ? '#ff8a1e' : m.elite === 'rare' ? '#ffd84a' : m.elite === 'champion' ? '#8aa8ff' : m.imp ? '#ffd860' : '#e8d6b0';
   g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillRect(x, y, W, 22); g.fillStyle = m.boss ? '#9a1a10' : '#8a1a1a'; g.fillRect(x + 2, y + 2, (W - 4) * Math.max(0, m.hp / m.maxHp), 18);
   g.strokeStyle = col; g.lineWidth = 1.5; g.strokeRect(x, y, W, 22);
   g.font = 'bold 14px Georgia, serif'; g.textAlign = 'center'; g.fillStyle = col; g.lineWidth = 3; g.strokeStyle = '#000';
-  const nm = m.boss ? m.M.name : m.name || m.M.name; g.strokeText(nm, R.W / 2, y + 16); g.fillText(nm, R.W / 2, y + 16);
-  if (m.affixes.length) { g.font = '12px Georgia, serif'; g.fillStyle = '#c9b48a'; g.fillText(m.affixes.join(' · '), R.W / 2, y + 38); }
-  if (m.imp) { g.font = '12px Georgia, serif'; g.fillStyle = '#c9b48a'; g.fillText(`Escapes in ${Math.max(0, m.escapeT).toFixed(0)}s`, R.W / 2, y + 38); }
+  const nm = m.boss ? m.M.name : m.name || m.M.name; g.strokeText(nm, cx, y + 16); g.fillText(nm, cx, y + 16);
+  if (m.affixes.length) { g.font = '12px Georgia, serif'; g.fillStyle = '#c9b48a'; g.fillText(m.affixes.join(' · '), cx, y + 38); }
+  if (m.imp) { g.font = '12px Georgia, serif'; g.fillStyle = '#c9b48a'; g.fillText(`Escapes in ${Math.max(0, m.escapeT).toFixed(0)}s`, cx, y + 38); }
 }

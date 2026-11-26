@@ -6,4 +6,6 @@ Diablo-style action RPG prototype. Descend procedural floors as the Ashguard, pi
 
 Left-click move/attack · WASD move · Right-click Firebrand · 1 Leap · 2 Whirlwind · 3 War Cry · 4 Meteor · Q potion · I/Tab inventory · Space pick up · M mute
 
+**iPhone / Android:** open the link in Safari/Chrome in landscape. Drag the left side to move (floating stick), hold the big button to attack (auto-aims), skill buttons around it, tap loot to pick up, Bag button for the inventory. Use Share → Add to Home Screen to run it full screen.
+
 [Design doc](docs/GDD.md). Hobby prototype, vanilla HTML5/JS.

@@ -37,7 +37,7 @@ const G = {
   banner: null, msgs: [], stats: null, cam: { x: 0, y: 0 }, bossRef: null, hoverMon: null, hoverItem: null, labelRects: [],
   log: { kills: 0, items: { common: 0, magic: 0, rare: 0, legendary: 0 }, floorsCleared: 0, firstLegTime: null, firstKillTime: null, startTime: 0 },
   // test hooks
-  errors: [],
+  errors: [], touch: false, fxScale: 1, autoLoot: false,
 };
 
 function newHero() {
@@ -181,11 +181,12 @@ function addText(x, y, text, color, size = 16, opts = {}) { G.texts.push({ x, y,
 function hitStop(s) { const now = G.time; if (s < 0.04 && now - G.lastStop < 0.09) return; G.hitstop = Math.max(G.hitstop, s); G.lastStop = now; }
 function shake(amp, dur = 0.1) { G.shakeAmp = Math.max(G.shakeAmp * (G.shake > 0 ? 1 : 0), amp); G.shake = Math.min(0.1, dur); } // Cheng: vertical only, <=0.1s
 function burst(x, y, n, color, spd = 220, opts = {}) {
+  if (G.fxScale < 1) { n = Math.max(1, Math.round(n * G.fxScale)); }
   for (let i = 0; i < n; i++) {
     const a = (opts.dir != null ? opts.dir + (Math.random() - 0.5) * (opts.spread || 1.2) : Math.random() * 6.28), s = spd * (0.3 + Math.random() * 0.9);
     G.parts.push({ x, y, z: opts.z || 8, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: opts.vz != null ? opts.vz * (0.5 + Math.random()) : 0, life: 0, max: (opts.life || 0.5) * (0.6 + Math.random() * 0.8), color, size: (opts.size || 3) * (0.6 + Math.random() * 0.8), glow: !!opts.glow, grav: opts.grav || 0, drag: opts.drag ?? 3, kind: opts.kind || 'spark' });
   }
-  if (G.parts.length > 1800) G.parts.splice(0, G.parts.length - 1800);
+  const cap = G.fxScale < 1 ? 700 : 1800; if (G.parts.length > cap) G.parts.splice(0, G.parts.length - cap);
 }
 function fx(o) { o.t = 0; G.fx.push(o); return o; }
 function decal(x, y, r, color) { // persistent floor decal (blood/scorch)
@@ -578,6 +579,7 @@ function handleInput(dt) {
   const p = G.player, inp = G.input, s = G.stats, d = G.dun;
   const wasd = [inp.keys.KeyW || inp.keys.ArrowUp, inp.keys.KeyS || inp.keys.ArrowDown, inp.keys.KeyA || inp.keys.ArrowLeft, inp.keys.KeyD || inp.keys.ArrowRight];
   let mx = (wasd[3] ? 1 : 0) - (wasd[2] ? 1 : 0), my = (wasd[1] ? 1 : 0) - (wasd[0] ? 1 : 0);
+  if (inp.joy) { mx = inp.joy.x; my = inp.joy.y; } // touch joystick (analog direction, normalized below)
   const usingKeys = mx || my;
   const ang = Math.atan2(inp.wy - p.y, inp.wx - p.x);
   const speed = s.moveSpeed * (p.slowT > 0 ? 0.6 : 1) * (p.whirl ? 0.9 : 1);
@@ -697,6 +699,9 @@ function updateGround(dt) {
     o.ph += dt;
     if (!o.landed) { o.t += dt; if (o.t >= o.fly) { o.landed = true; onLand(o); } continue; }
     const dd = Math.hypot(o.x - p.x, o.y - p.y);
+    if (G.autoLoot && o.kind === 'item' && dd < 72 && o.item.rarity !== 'common') {
+      if (G.hero.bag.length < 40) o.pick = true; else if (!G._fullT || G.time - G._fullT > 4) { G._fullT = G.time; msg('Inventory is full - sell some items', '#ff6a5a'); }
+    }
     if (o.kind === 'gold' || o.kind === 'globe') {
       if (o.kind === 'gold' && dd < 110 || o.kind === 'globe' && dd < 70 && p.hp < p.maxHp) { const a = Math.atan2(p.y - o.y, p.x - o.x); o.x += Math.cos(a) * 420 * dt; o.y += Math.sin(a) * 420 * dt; }
       if (dd < 24 && (o.kind === 'gold' || p.hp < p.maxHp)) o.pick = true;

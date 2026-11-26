@@ -3,13 +3,16 @@ const SFX = (() => {
   let ctx = null, master = null, comp = null, noiseBuf = null, ambient = null;
   let muted = false; const last = {};
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) { } } return; }
     try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
     comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 6;
     master = ctx.createGain(); master.gain.value = 0.55; master.connect(comp); comp.connect(ctx.destination);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     startAmbient();
+    // iOS Safari: a started silent buffer inside a user gesture fully unlocks audio output
+    try { const sb = ctx.createBuffer(1, 1, 22050), ss = ctx.createBufferSource(); ss.buffer = sb; ss.connect(ctx.destination); ss.start(0); } catch (e) { }
+    if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) { } }
   }
   function startAmbient() {
     const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
