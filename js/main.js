@@ -18,8 +18,8 @@
   let lastEnd = 0; document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastEnd < 320 && !e.target.closest('button, .scroll')) e.preventDefault(); lastEnd = n; SFX.init(); }, { passive: false });
   document.addEventListener('click', () => SFX.init(), true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && SFX.ctx) SFX.init(); });
-  window.addEventListener('orientationchange', () => setTimeout(resize, 200));
-  if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => { setTimeout(resize, 120); setTimeout(resize, 450); });
+  if (window.visualViewport) { visualViewport.addEventListener('resize', resize); visualViewport.addEventListener('scroll', () => { if (visualViewport.offsetTop || visualViewport.offsetLeft) window.scrollTo(0, 0); }); }
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol) && q.get('nosw') == null) navigator.serviceWorker.register('sw.js').catch(() => { });
   window.addEventListener('error', e => G.errors.push(String(e.message || e)));
   const inp = G.input;
@@ -61,7 +61,6 @@
     fpsAcc += dt; fpsN++; if (fpsAcc > 1) { G.fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
     if (started) {
       try {
-        G.paused = G.touch && innerHeight > innerWidth * 1.05; // portrait: show the rotate hint, pause
         updateHover();
         if (G.touch) Touch.before(dt);
         if (G.botTick) G.botTick(dt);

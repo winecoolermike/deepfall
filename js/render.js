@@ -1,8 +1,13 @@
 // DEEPFALL — rendering: 3/4 top-down dungeon, procedural sprites, dynamic lighting, HUD
-const R = { cv: null, g: null, W: 0, H: 0, S: 1, Z: 1, lsc: 0.5, safe: { l: 0, t: 0, r: 0, b: 0 }, light: null, lg: null, imgCache: {}, skillIcons: {}, quality: 0 };
+const R = { cv: null, g: null, W: 0, H: 0, cx: 0, cy: 0, portrait: false, ctrlTop: 0, minimapRect: null, hudRect: null, S: 1, Z: 1, lsc: 0.5, safe: { l: 0, t: 0, r: 0, b: 0 }, light: null, lg: null, imgCache: {}, skillIcons: {}, quality: 0 };
 function initRender(cv) {
   R.cv = cv; R.g = cv.getContext('2d'); R.light = document.createElement('canvas'); R.lg = R.light.getContext('2d');
   resize(); window.addEventListener('resize', resize);
+}
+function viewSize() { // the VISIBLE area (below Safari's address/tab bars): visualViewport first, innerWidth/Height as fallback
+  const vv = window.visualViewport; let W = window.innerWidth, H = window.innerHeight;
+  if (vv && vv.width > 0 && vv.height > 0) { W = Math.min(W || 1e9, Math.round(vv.width)); H = Math.min(H || 1e9, Math.round(vv.height)); }
+  return { W: Math.max(1, W), H: Math.max(1, H) };
 }
 function readSafe() {
   let pr = document.getElementById('safe-probe');
@@ -11,21 +16,29 @@ function readSafe() {
   R.safe = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
 }
 function resize() {
-  const W = window.innerWidth, H = window.innerHeight, dpr = window.devicePixelRatio || 1;
+  const vs = viewSize(), W = vs.W, H = vs.H, dpr = window.devicePixelRatio || 1;
+  const rs = document.documentElement.style; rs.setProperty('--vw', W + 'px'); rs.setProperty('--vh', H + 'px');
   readSafe();
   // device-pixel-ratio cap: desktop stays 1x; touch devices up to 2x within a pixel budget, reduced further by the adaptive quality level
   let S = G.touch ? Math.min(dpr, 2) : 1;
   const budget = G.touch ? 1.5e6 : 1e9; if (W * H * S * S > budget) S = Math.max(1, Math.sqrt(budget / (W * H)));
   S = Math.max(1, S - 0.25 * R.quality);
-  R.S = S; R.W = W; R.H = H;
+  R.S = S; R.W = W; R.H = H; R.portrait = G.touch && H >= W;
+  document.body.classList.toggle('portrait', R.portrait); document.body.classList.toggle('landscape', !!G.touch && !R.portrait);
   R.cv.width = Math.round(W * S); R.cv.height = Math.round(H * S); R.cv.style.width = W + 'px'; R.cv.style.height = H + 'px';
-  R.Z = G.touch ? Math.min(1, Math.max(0.6, H / 520)) : 1; // phones: zoom out so ranged enemies are visible
+  R.ctrlTop = H; if (G.touch && typeof Touch !== 'undefined') Touch.layout();   // computes control rects + R.ctrlTop
+  // camera zoom + focus point: portrait shows ~540 world px across and keeps the hero in the upper playfield, above the thumbs
+  R.cx = W / 2; R.cy = H / 2;
+  if (G.touch) {
+    if (R.portrait) { R.Z = Math.max(0.55, Math.min(1, W / 540)); const top = R.safe.t + 56; R.cy = top + Math.max(60, R.ctrlTop - top) * 0.55; }
+    else { R.Z = Math.max(0.55, Math.min(1, H / 480)); R.cy = H * 0.52; }
+  } else R.Z = 1;
   R.lsc = G.touch ? [0.34, 0.26, 0.2][R.quality] : 0.5;
   R.light.width = Math.ceil(W * R.lsc); R.light.height = Math.ceil(H * R.lsc);
 }
 function setQuality(q) { R.quality = Math.max(0, Math.min(2, q)); G.fxScale = G.touch ? [0.6, 0.4, 0.25][R.quality] : 1; resize(); }
 function imgFor(it) { const u = itemIcon(it); let im = R.imgCache[u]; if (!im) { im = new Image(); im.src = u; R.imgCache[u] = im; } return im; }
-function screenToWorld(sx, sy) { return { x: (sx - R.W / 2) / R.Z + G.cam.x, y: (sy - R.H / 2) / R.Z + G.cam.y }; }
+function screenToWorld(sx, sy) { return { x: (sx - R.cx) / R.Z + G.cam.x, y: (sy - R.cy) / R.Z + G.cam.y }; }
 
 function render() {
   const g = R.g, W = R.W, H = R.H, S = R.S, Z = R.Z; const p = G.player, d = G.dun;
@@ -34,10 +47,10 @@ function render() {
   const lead = G.touch ? 0 : 0.12, tx = p.x + (G.input.wx - p.x) * lead, ty = p.y + (G.input.wy - p.y) * lead;
   G.cam.x += (tx - G.cam.x) * 0.15; G.cam.y += (ty - G.cam.y) * 0.15;
   const shakeY = G.shake > 0 ? Math.sin(G.time * 90) * G.shakeAmp * (G.shake / 0.1) : 0; // vertical-only (Cheng)
-  const ox = Math.round(W / 2 - G.cam.x * Z), oy = Math.round(H / 2 - G.cam.y * Z + shakeY);
+  const ox = Math.round(R.cx - G.cam.x * Z), oy = Math.round(R.cy - G.cam.y * Z + shakeY);
   g.setTransform(S, 0, 0, S, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   g.setTransform(S * Z, 0, 0, S * Z, S * ox, S * oy);
-  const vx0 = G.cam.x - W / (2 * Z) - 60, vy0 = G.cam.y - H / (2 * Z) - 60, vx1 = G.cam.x + W / (2 * Z) + 60, vy1 = G.cam.y + H / (2 * Z) + 100;
+  const vx0 = G.cam.x - R.cx / Z - 60, vy0 = G.cam.y - R.cy / Z - 60, vx1 = G.cam.x + (W - R.cx) / Z + 60, vy1 = G.cam.y + (H - R.cy) / Z + 100;
   // floor
   const sx = Math.max(0, vx0), sy = Math.max(0, vy0), sw = Math.min(d.floorCanvas.width, vx1) - sx, sh = Math.min(d.floorCanvas.height, vy1) - sy;
   if (sw > 0 && sh > 0) g.drawImage(d.floorCanvas, sx, sy, sw, sh, sx, sy, sw, sh);
@@ -168,6 +181,10 @@ function drawPlayer(g, p) {
   else wa = f + 0.9;
   drawWeapon(g, wa, bob, fl);
   g.restore(); g.globalAlpha = 1;
+  if (G.touch && !G.dead) { // portrait phones: the HP bar lives over the hero's head, where the eyes already are
+    const bx = x - 22, by = y - z - 62, f = Math.max(0, p.hp / p.maxHp);
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(bx - 1, by - 1, 46, 7); g.fillStyle = f < 0.3 ? '#ff3a2a' : '#c42a2a'; g.fillRect(bx, by, 44 * f, 5);
+  }
 }
 function drawWeapon(g, ang, bob, fl) {
   const w = G.hero.equip.weapon; const art = w ? w.art : 'sword'; const leg = w && w.rarity === 'legendary';
@@ -379,6 +396,7 @@ function drawOrb(g, cx, cy, r, frac, c1, c2, label) {
 }
 function drawHUD(g) {
   const W = R.W, H = R.H, p = G.player, h = G.hero, s = G.stats;
+  if (G.touch) return drawTouchHUD(g);
   const sf = R.safe, T = G.touch;
   if (!T) {
   // bottom panel
@@ -427,6 +445,40 @@ function drawHUD(g) {
   // hint
   if (G.hero.playTime < 25) { g.textAlign = 'center'; g.font = '13px Georgia, serif'; g.fillStyle = 'rgba(232,214,176,0.75)'; g.textAlign = T ? 'left' : 'center'; g.fillText(T ? 'Drag left side to move · hold the big button to attack · tap loot' : 'Click to move/attack · WASD to move · RMB Firebrand · 1-4 skills · Q potion · I inventory · Space pick up', T ? 16 + sf.l : W / 2, T ? 128 + sf.t : H - 92); }
 }
+function drawTouchHUD(g) {
+  const W = R.W, H = R.H, p = G.player, h = G.hero, sf = R.safe, port = R.portrait;
+  // darken the control zone a touch so buttons read against the dungeon
+  if (port) { const y0 = Math.max(0, R.ctrlTop - 30), gr = g.createLinearGradient(0, y0, 0, H); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.5)'); g.fillStyle = gr; g.fillRect(0, y0, W, H - y0); }
+  // compact top-left: one status line + HP / Ember / XP bars  (fixed 150px wide so nothing else has to dodge it)
+  const hx = 10 + sf.l, hy = 4 + sf.t, bw = 150;
+  R.hudRect = { x: hx, y: hy, w: bw, h: 48 };
+  g.textAlign = 'left'; g.lineWidth = 3; g.strokeStyle = '#000';
+  let line = `F${h.floor} ${G.dun.biome.name}  ·  ${h.gold.toLocaleString()}g  ·  Lv${h.level}`;
+  let fs = 12; g.font = `bold ${fs}px Georgia, serif`; while (g.measureText(line).width > bw && fs > 8) { fs--; g.font = `bold ${fs}px Georgia, serif`; }
+  g.strokeText(line, hx, hy + 12); g.fillStyle = '#ecd9b0'; g.fillText(line, hx, hy + 12);
+  const bar = (y, hh, f, c1, c2, txt) => {
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(hx, y, bw, hh); g.strokeStyle = '#7a5a30'; g.lineWidth = 1; g.strokeRect(hx + 0.5, y + 0.5, bw - 1, hh - 1);
+    const gr = g.createLinearGradient(0, y, 0, y + hh); gr.addColorStop(0, c1); gr.addColorStop(1, c2); g.fillStyle = gr; g.fillRect(hx + 1, y + 1, (bw - 2) * Math.max(0, Math.min(1, f)), hh - 2);
+    if (txt) { g.font = 'bold 9px Georgia, serif'; g.textAlign = 'center'; g.lineWidth = 2; g.strokeStyle = '#000'; g.strokeText(txt, hx + bw / 2, y + hh - 2.5); g.fillStyle = '#fff'; g.fillText(txt, hx + bw / 2, y + hh - 2.5); g.textAlign = 'left'; }
+  };
+  bar(hy + 18, 14, p.hp / p.maxHp, '#e03a3a', '#7a0a0a', `${Math.ceil(p.hp)} / ${p.maxHp}`);
+  bar(hy + 34, 9, p.ember / 100, '#ffbe50', '#a04a00', '');
+  g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(hx, hy + 45, bw, 3); g.fillStyle = '#c9a046'; g.fillRect(hx, hy + 45, bw * Math.min(1, h.xp / xpNeeded(h.level)), 3);
+  drawMinimap(g);
+  drawTargetFrame(g);
+  // messages: stacked just above the whole control zone, left side
+  g.font = '12px Georgia, serif'; g.textAlign = 'left'; g.lineWidth = 3; g.strokeStyle = '#000';
+  const msgs = G.msgs.slice(-4), baseY = Math.max(120, R.ctrlTop - 8);
+  msgs.forEach((m, i) => { g.globalAlpha = Math.min(1, (5 - m.t) / 1); const y = baseY - (msgs.length - 1 - i) * 16; g.strokeText(m.text, 12 + sf.l, y); g.fillStyle = m.color; g.fillText(m.text, 12 + sf.l, y); });
+  g.globalAlpha = 1;
+  // banner / death — sized for a phone
+  const by = port ? R.cy - Math.min(120, H * 0.2) : H * 0.22;
+  if (G.banner) { const b = G.banner, a = Math.min(1, b.t * 3, (b.dur - b.t) * 2); g.globalAlpha = Math.max(0, a); g.textAlign = 'center'; g.font = `bold ${port ? 24 : 28}px Georgia, serif`; g.lineWidth = 4; g.strokeStyle = '#000'; g.strokeText(b.title, W / 2, by); g.fillStyle = b.color; g.fillText(b.title, W / 2, by); g.font = 'italic 14px Georgia, serif'; g.strokeText(b.sub, W / 2, by + 24); g.fillStyle = '#d8c8a8'; g.fillText(b.sub, W / 2, by + 24); g.globalAlpha = 1; }
+  if (G.dead) { g.fillStyle = 'rgba(40,0,0,0.5)'; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.font = `bold ${port ? 32 : 40}px Georgia, serif`; g.fillStyle = '#c02020'; g.fillText('YOU HAVE DIED', W / 2, R.cy); g.font = '14px Georgia, serif'; g.fillStyle = '#e8d6b0'; g.fillText(`Back to the floor entrance in ${Math.max(0, 3 - G.deadT).toFixed(1)}s — no items lost`, W / 2, R.cy + 30); }
+  // controls hint: shows for a few seconds, then fades away
+  const pt = h.playTime;
+  if (pt < 11) { const a = pt < 7 ? 1 : Math.max(0, 1 - (pt - 7) / 4); g.globalAlpha = a * 0.85; g.textAlign = 'center'; g.font = '13px Georgia, serif'; g.lineWidth = 3; g.strokeStyle = '#000'; g.fillStyle = '#f0e0c0'; const hy2 = R.cy + 70 / 0.8 * R.Z; ['Drag the lower-left to move', 'Hold ⚔ to attack · tap loot to grab it'].forEach((t, i) => { g.strokeText(t, W / 2, hy2 + i * 18); g.fillText(t, W / 2, hy2 + i * 18); }); g.globalAlpha = 1; }
+}
 function drawTouchBottom(g) {
   const W = R.W, H = R.H, p = G.player, h = G.hero, sf = R.safe, by = H - 40 - sf.b;
   const xpf = h.xp / xpNeeded(h.level); g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(W / 2 - 110, H - 7 - sf.b, 220, 4); g.fillStyle = '#c9a046'; g.fillRect(W / 2 - 110, H - 7 - sf.b, 220 * xpf, 4);
@@ -434,7 +486,8 @@ function drawTouchBottom(g) {
   drawOrb(g, W / 2 + 46, by, 33, p.ember / 100, '#ffb040', '#7a2a00', `${Math.floor(p.ember)}`);
 }
 function drawMinimap(g) {
-  const d = G.dun, p = G.player, T = G.touch, S = T ? 116 : 190, x0 = R.W - S - (T ? 10 + R.safe.r : 14), y0 = T ? 8 + R.safe.t : 14, sc = T ? 2.2 : 3;
+  const d = G.dun, p = G.player, T = G.touch, S = T ? (R.portrait ? 84 : 72) : 190, x0 = R.W - S - (T ? 8 + R.safe.r : 14), y0 = T ? 44 + R.safe.t : 14, sc = T ? 1.8 : 3;
+  R.minimapRect = { x: x0, y: y0, w: S, h: S };
   g.fillStyle = 'rgba(8,6,6,0.75)'; g.fillRect(x0, y0, S, S); g.strokeStyle = '#7a5a30'; g.lineWidth = 2; g.strokeRect(x0, y0, S, S);
   g.save(); g.beginPath(); g.rect(x0, y0, S, S); g.clip();
   const pcx = p.x / T, pcy = p.y / T;
@@ -452,7 +505,8 @@ function drawTargetFrame(g) {
   let m = G.hoverMon;
   if (!m && G.bossRef && !G.bossRef.dead && G.bossRef.awake) m = G.bossRef;
   if (!m || m.dead) return;
-  const W = G.touch ? 220 : 360, x = G.touch ? Math.max(R.W / 2 - W / 2, 16 + R.safe.l + 285) : R.W / 2 - W / 2, y = G.touch ? 52 + R.safe.t : 16, cx = x + W / 2;
+  const mmW = R.minimapRect ? R.minimapRect.w + 8 + R.safe.r : 0, W = G.touch ? Math.min(250, R.W - 24 - R.safe.l - mmW - 12) : 360, x = G.touch ? 10 + R.safe.l : R.W / 2 - W / 2, y = G.touch ? 58 + R.safe.t : 16, cx = x + W / 2;
+  if (G.touch) R.targetRect = { x, y, w: W, h: 44 };
   const col = m.boss ? '#ff8a1e' : m.elite === 'rare' ? '#ffd84a' : m.elite === 'champion' ? '#8aa8ff' : m.imp ? '#ffd860' : '#e8d6b0';
   g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillRect(x, y, W, 22); g.fillStyle = m.boss ? '#9a1a10' : '#8a1a1a'; g.fillRect(x + 2, y + 2, (W - 4) * Math.max(0, m.hp / m.maxHp), 18);
   g.strokeStyle = col; g.lineWidth = 1.5; g.strokeRect(x, y, W, 22);

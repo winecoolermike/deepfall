@@ -5,14 +5,20 @@ const Touch = (() => {
   const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, active: false };
   const held = {};            // action -> touch identifier
   const pending = {};         // one-frame pulses (leap / warcry / meteor / potion)
-  const BTN = {               // dx,dy from the Attack button centre (px), skill id
-    attack:    { dx: 0,    dy: 0,    size: 92, icon: 'cleave',    hold: true },
-    firebrand: { dx: -100, dy: 6,    size: 58, icon: 'firebrand', hold: true },
-    leap:      { dx: -78,  dy: -66,  size: 58, icon: 'leap' },
-    whirl:     { dx: -16,  dy: -102, size: 58, icon: 'whirl',     hold: true },
-    warcry:    { dx: -170, dy: -52,  size: 54, icon: 'warcry' },
-    meteor:    { dx: -96,  dy: -150, size: 54, icon: 'meteor' },
-    potion:    { dx: -174, dy: 40,   size: 50, icon: 'potion' },
+  // Button layout, relative to the Attack button centre (before scaling by k). Compact 3-row fan in both layouts; every box keeps a >=4px gap
+  // to its neighbours (checked by test/layout_test.py). Entries: [dx, dy, size].
+  const LAY = {
+    portrait:  { attack: [0, 0, 80], firebrand: [-72, 4, 52], potion: [-129, 4, 50], leap: [-50, -72, 52], whirl: [8, -72, 52], warcry: [-50, -130, 50], meteor: [8, -130, 50] },
+    landscape: { attack: [0, 0, 76], firebrand: [-66, 0, 48], potion: [-117, 0, 46], leap: [-30, -66, 48], whirl: [-84, -66, 48], warcry: [-84, -118, 46], meteor: [-138, -118, 46] },
+  };
+  const BTN = {
+    attack:    { icon: 'cleave',    hold: true },
+    firebrand: { icon: 'firebrand', hold: true },
+    leap:      { icon: 'leap' },
+    whirl:     { icon: 'whirl',     hold: true },
+    warcry:    { icon: 'warcry' },
+    meteor:    { icon: 'meteor' },
+    potion:    { icon: 'potion' },
   };
   const els = {}; let built = false, lastHidden = null, lastLoot = null;
 
@@ -21,15 +27,14 @@ const Touch = (() => {
     const cl = $('btn-cluster');
     for (const [id, b] of Object.entries(BTN)) {
       const e = document.createElement('div'); e.className = 'tb' + (id === 'attack' ? ' big' : ''); e.dataset.act = id;
-      e.style.cssText = `width:${b.size}px;height:${b.size}px;left:${b.dx - b.size / 2}px;top:${b.dy - b.size / 2}px`;
       e.innerHTML = `<img alt=""><div class="cd"></div><span class="lbl"></span><span class="key"></span>`;
       e.querySelector('img').src = skillIcon(b.icon).toDataURL();
       cl.appendChild(e); els[id] = e;
     }
     $('tb-inv').addEventListener('touchstart', ev => { ev.preventDefault(); ev.stopPropagation(); SFX.init(); UI.toggleInv(true); }, { passive: false });
     $('tb-inv').addEventListener('click', () => { SFX.init(); UI.toggleInv(true); });
-    $('tb-loot').addEventListener('click', () => { G.autoLoot = !G.autoLoot; SFX.init(); $('tb-loot').classList.toggle('on', G.autoLoot); $('tb-loot').textContent = 'Loot: ' + (G.autoLoot ? 'AUTO' : 'TAP'); });
-    $('tb-mute').addEventListener('click', () => { const m = SFX.toggleMute(); $('tb-mute').textContent = m ? 'Sound: OFF' : 'Sound: ON'; });
+    $('tb-loot').addEventListener('click', () => { G.autoLoot = !G.autoLoot; SFX.init(); $('tb-loot').classList.toggle('on', G.autoLoot); $('tb-loot').title = G.autoLoot ? 'Auto-loot on' : 'Tap to loot'; });
+    $('tb-mute').addEventListener('click', () => { const m = SFX.toggleMute(); $('tb-mute').textContent = m ? 'Muted' : 'Sound'; });
     const cv = $('game');
     cv.addEventListener('touchstart', onCanvasStart, { passive: false });
     $('btn-cluster').addEventListener('touchstart', onBtnStart, { passive: false });
@@ -55,8 +60,8 @@ const Touch = (() => {
       for (const r of G.labelRects) if (w.x >= r.x - pad && w.x <= r.x + r.w + pad && w.y >= r.y - pad && w.y <= r.y + r.h + pad) { hit = r.o; break; }
       if (!hit) for (const o of G.ground) if (o.kind === 'item' && o.landed && Math.hypot(o.x - w.x, o.y - 6 - w.y) < 30 / R.Z) { hit = o; break; }
       if (hit) { const p = G.player; if (Math.hypot(hit.x - p.x, hit.y - p.y) < 50) pickup(hit); else { p.targetItem = hit; p.target = null; p.path = G.dun.path(p.x, p.y, hit.x, hit.y); } continue; }
-      if (joy.id == null && t.clientX < R.W * 0.58) {
-        joy.id = t.identifier; joy.ox = t.clientX; joy.oy = t.clientY; joy.x = joy.y = 0; joy.active = true; showJoy(t.clientX, t.clientY, 0, 0);
+      if (joy.id == null && t.clientX < R.W * 0.6 && (!R.portrait || t.clientY > R.H * 0.25)) {
+        joy.id = t.identifier; joy.ox = t.clientX; joy.oy = t.clientY; joy.x = joy.y = 0; joy.active = true; showJoy(t.clientX, t.clientY, 0, 0); $('joy-hint').style.opacity = 0;
       }
     }
   }
@@ -70,7 +75,7 @@ const Touch = (() => {
   }
   function onEnd(ev) {
     for (const t of ev.changedTouches) {
-      if (t.identifier === joy.id) { joy.id = null; joy.active = false; joy.x = joy.y = 0; $('joy').style.display = 'none'; }
+      if (t.identifier === joy.id) { joy.id = null; joy.active = false; joy.x = joy.y = 0; $('joy').style.display = 'none'; $('joy-hint').style.opacity = ''; }
       for (const a in held) if (held[a] === t.identifier) { delete held[a]; els[a].classList.remove('down'); }
     }
     for (const a in els) if (!(a in held) && !pending[a]) els[a].classList.remove('down');
@@ -99,7 +104,7 @@ const Touch = (() => {
     const inp = G.input, p = G.player; if (!p) return;
     const ui = G.invOpen || G.dialog || document.getElementById('title').style.display !== 'none' || G.paused;
     if (ui !== lastHidden) { lastHidden = ui; document.body.classList.toggle('ui-open', !!ui); if (ui) releaseAll(); }
-    if (lastLoot !== G.autoLoot) { lastLoot = G.autoLoot; $('tb-loot').classList.toggle('on', G.autoLoot); $('tb-loot').textContent = 'Loot: ' + (G.autoLoot ? 'AUTO' : 'TAP'); }
+    if (lastLoot !== G.autoLoot) { lastLoot = G.autoLoot; $('tb-loot').classList.toggle('on', G.autoLoot); }
     const mag = Math.hypot(joy.x, joy.y);
     inp.joy = joy.active && mag > 0.14 && !G.dead ? { x: joy.x, y: joy.y } : null;
     const dirx = inp.joy ? joy.x / mag : Math.cos(p.face), diry = inp.joy ? joy.y / mag : Math.sin(p.face);
@@ -141,13 +146,32 @@ const Touch = (() => {
       const lbl = e.querySelector('.lbl'); lbl.textContent = locked ? 'Lv' + sk.unlock : cd > 0 ? (cd >= 1 ? Math.ceil(cd) : cd.toFixed(1)) : '';
     }
   }
-  function layout() { // scale the cluster + stick to the screen height (phones in landscape can be only ~320-390px tall)
-    const k = Math.max(0.7, Math.min(1.05, R.H / 400)); $('btn-cluster').style.transform = `scale(${k})`; $('joy').style.setProperty('--k', k);
+  // Position every control from the VISIBLE viewport (R.W x R.H = visualViewport, i.e. below Safari's bars) + safe-area insets.
+  const rects = {};
+  function layout() {
+    if (!built || typeof R === 'undefined' || !R.W) return;
+    const W = R.W, H = R.H, sf = R.safe, port = R.portrait, L = LAY[port ? 'portrait' : 'landscape'];
+    const k = port ? Math.max(0.8, Math.min(1.15, W / 390)) : Math.max(0.75, Math.min(1.1, H / 320));
+    const m = port ? 14 : 10, as = L.attack[2] * k;
+    const ax = W - sf.r - m - as / 2, ay = H - sf.b - m - as / 2 - (port ? 6 : 0);
+    let top = 1e9;
+    for (const id in L) {
+      const [dx, dy, sz] = L[id], s = sz * k, cx = ax + dx * k, cy = ay + dy * k, e = els[id];
+      e.style.width = e.style.height = s + 'px'; e.style.left = (cx - s / 2) + 'px'; e.style.top = (cy - s / 2) + 'px';
+      e.querySelector('.lbl').style.fontSize = Math.round(15 * Math.min(1, s / 52)) + 'px';
+      top = Math.min(top, cy - s / 2);
+    }
+    R.ctrlTop = top - 4;
+    // top-right menu row (Bag / Auto / Sound)
+    const tb = $('top-btns'); tb.style.top = (sf.t + 4) + 'px'; tb.style.right = (sf.r + 8) + 'px';
+    // idle joystick hint: faint ring bottom-left, where the left thumb rests
+    const jh = $('joy-hint'), js = 92 * k; jh.style.width = jh.style.height = js + 'px'; jh.style.left = (sf.l + 14) + 'px'; jh.style.top = (Math.min(ay, H - sf.b - js / 2 - 4) - js / 2) + 'px';
+    $('joy').style.setProperty('--k', k);
   }
   function enable(on) {
-    G.touch = on; document.body.classList.toggle('touch', on); window.addEventListener('resize', layout);
-    if (on) { build(); $('tb-loot').classList.toggle('on', G.autoLoot); $('tb-loot').textContent = 'Loot: ' + (G.autoLoot ? 'AUTO' : 'TAP'); }
-    if (typeof R !== 'undefined' && R.cv) { setQuality(R.quality); layout(); }
+    G.touch = on; document.body.classList.toggle('touch', on); 
+    if (on) { build(); $('tb-loot').classList.toggle('on', G.autoLoot); }
+    if (typeof R !== 'undefined' && R.cv) setQuality(R.quality); // resize() calls layout()
   }
-  return { enable, before, after, joy, held, BTN, els };
+  return { enable, before, after, layout, joy, held, BTN, els };
 })();
